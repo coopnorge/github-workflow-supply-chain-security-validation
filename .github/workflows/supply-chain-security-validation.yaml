@@ -145,9 +145,59 @@ jobs:
           echo "languages=$(docker compose -f $DOCKER_COMPOSE_PATH run --rm linguist | awk '{print $3}' | paste -sd ',' -)" >> $GITHUB_OUTPUT
           rm "$DOCKER_COMPOSE_PATH"
           rm -rf ".tmp-github-workflow-supply-chain-security-validation"
+      - name: "Determine Go version"
+        run: |
+          if [ -z "${{ inputs.codeql-go-version }}" ]; then
+            echo "GO_VERSION=stable" >> $GITHUB_ENV
+            echo "GO_CHECK_LATEST=true" >> $GITHUB_ENV
+          else
+            echo "GO_VERSION=${{ inputs.codeql-go-version }}" >> $GITHUB_ENV
+            echo "GO_CHECK_LATEST=false" >> $GITHUB_ENV
+          fi
+      - name: Set Go version
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: ${{ env.GO_CHECK_LATEST }}
+          cache: true
+          cache-dependency-path: "**/go.sum"
+
+      - name: Check for buildable Go packages
+        id: go-packages
+        if: contains(format(',{0},', steps.detected-languages.outputs.languages), ',go,')
+        shell: bash
+        run: |
+          set -euo pipefail
+          found_go_mod=false
+          while IFS= read -r -d '' mod; do
+            found_go_mod=true
+            dir=$(dirname "$mod")
+            if ! pkgs=$(cd "$dir" && GOWORK=off go list -e -f '{{.ImportPath}}' ./...); then
+              echo "go list failed in $dir; keeping go in CodeQL languages"
+              echo "has_packages=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ -n "$pkgs" ]; then
+              echo "Found buildable Go packages in $dir"
+              echo "has_packages=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < <(find . \( -name .git -o -name vendor -o -name node_modules \) -prune -o -name go.mod -print0)
+
+          if [ "$found_go_mod" = false ]; then
+            echo "No go.mod files found; keeping go in CodeQL languages"
+            echo "has_packages=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "No default-buildable Go packages found (e.g. only build-tagged files such as //go:build mage); skipping Go CodeQL scan."
+          echo "has_packages=false" >> "$GITHUB_OUTPUT"
+
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         name: Get CodeQL supported languages
         id: languages
+        env:
+          HAS_GO_PACKAGES: ${{ steps.go-packages.outputs.has_packages }}
         with:
           result-encoding: json
           script: |
@@ -170,25 +220,11 @@ jobs:
             detectedLanguages.push('actions');
 
             const codeqlLanguages = ['c', 'cpp', 'csharp', 'go', 'python', 'java', 'javascript', 'typescript', 'actions', 'kotlin', 'scala'];
-            const languages = detectedLanguages.filter(language => codeqlLanguages.includes(language));
+            let languages = detectedLanguages.filter(language => codeqlLanguages.includes(language));
+            if (process.env.HAS_GO_PACKAGES === 'false') {
+              languages = languages.filter(language => language !== 'go');
+            }
             return languages;
-
-      - name: "Determine Go version"
-        run: |
-          if [ -z "${{ inputs.codeql-go-version }}" ]; then
-            echo "GO_VERSION=stable" >> $GITHUB_ENV
-            echo "GO_CHECK_LATEST=true" >> $GITHUB_ENV
-          else
-            echo "GO_VERSION=${{ inputs.codeql-go-version }}" >> $GITHUB_ENV
-            echo "GO_CHECK_LATEST=false" >> $GITHUB_ENV
-          fi
-      - name: Set Go version
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: ${{ env.GO_CHECK_LATEST }}
-          cache: true
-          cache-dependency-path: "**/go.sum"
 
       - name: Set Java version
         if: contains(fromJSON(steps.languages.outputs.result), 'java') || contains(fromJSON(steps.languages.outputs.result), 'scala') || contains(fromJSON(steps.languages.outputs.result), 'kotlin')
