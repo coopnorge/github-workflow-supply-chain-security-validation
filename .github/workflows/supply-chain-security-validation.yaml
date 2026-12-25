@@ -243,7 +243,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: steps.languages.outputs.result != '[]'
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           config-file: ${{ inputs.codeql-code-scanning-config-file }}
           languages: ${{ join(fromJSON(steps.languages.outputs.result), ',') }}
@@ -253,10 +253,10 @@ jobs:
           dotnet nuget add source --username USERNAME --password ${{ secrets.GITHUB_TOKEN }} --store-password-in-clear-text --name github "https://nuget.pkg.github.com/coopnorge/index.json"
       - name: Autobuild
         if: steps.languages.outputs.result != '[]'
-        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
       - name: Perform CodeQL Analysis
         if: steps.languages.outputs.result != '[]'
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: ${{ inputs.codeql-code-scanning-category }}
 
